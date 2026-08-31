@@ -3,8 +3,8 @@ package internal
 import (
 	krpcgo "github.com/atburke/krpc-go"
 	"github.com/atburke/krpc-go/types"
-	"github.com/golang/protobuf/proto"
 	"github.com/ztrue/tracerr"
+	"google.golang.org/protobuf/proto"
 )
 
 // BasicKRPC is a partial implementation of the KRPC service. This should only

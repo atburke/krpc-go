@@ -5,6 +5,8 @@ option java_package = 'krpc.schema';
 option java_outer_classname = 'KRPC';
 option objc_class_prefix = "KRPC";
 option go_package = "github.com/atburke/krpc-go/types;types";
+option optimize_for = LITE_RUNTIME;
+
 
 // Messages for connecting to the server
 
@@ -48,6 +50,7 @@ message ProcedureCall {
 message Argument {
   uint32 position = 1;
   bytes value = 2;
+  bool is_null = 3;
 }
 
 message Response {
@@ -58,6 +61,7 @@ message Response {
 message ProcedureResult {
   Error error = 1;
   bytes value = 2;
+  bool is_null = 3;
 }
 
 message Error {
@@ -91,6 +95,9 @@ message Service {
   repeated Enumeration enumerations = 4;
   repeated Exception exceptions = 5;
   string documentation = 6;
+  bool deprecated = 7;
+  string deprecated_reason = 8;
+  repeated Struct structs = 9;
 }
 
 message Procedure {
@@ -100,6 +107,8 @@ message Procedure {
   bool return_is_nullable = 4;
   repeated GameScene game_scenes = 6;
   string documentation = 5;
+  bool deprecated = 7;
+  string deprecated_reason = 8;
 
   enum GameScene {
     SPACE_CENTER = 0;
@@ -108,35 +117,66 @@ message Procedure {
     EDITOR_VAB = 3;
     EDITOR_SPH = 4;
     MISSION_BUILDER = 5;
+    ASTRONAUT_COMPLEX = 6;
+    MISSION_CONTROL = 7;
+    RESEARCH_AND_DEVELOPMENT = 8;
+    ADMINISTRATION = 9;
   };
 }
 
 message Parameter {
   string name = 1;
   Type type = 2;
+  bool nullable = 4;
+  bool has_default_value = 5;
   bytes default_value = 3;
+  bool default_value_is_null = 6;
 }
 
 message Class {
   string name = 1;
   string documentation = 2;
+  bool deprecated = 3;
+  string deprecated_reason = 4;
 }
 
 message Enumeration {
   string name = 1;
   repeated EnumerationValue values = 2;
   string documentation = 3;
+  bool deprecated = 4;
+  string deprecated_reason = 5;
 }
 
 message EnumerationValue {
   string name = 1;
   int32 value = 2;
   string documentation = 3;
+  bool deprecated = 4;
+  string deprecated_reason = 5;
 }
 
 message Exception {
   string name = 1;
   string documentation = 2;
+  bool deprecated = 3;
+  string deprecated_reason = 4;
+}
+
+message Struct {
+  string name = 1;
+  repeated StructField fields = 2;
+  string documentation = 3;
+  bool deprecated = 4;
+  string deprecated_reason = 5;
+}
+
+message StructField {
+  string name = 1;
+  Type type = 2;
+  string documentation = 3;
+  bool deprecated = 4;
+  string deprecated_reason = 5;
 }
 
 message Type {
@@ -162,6 +202,7 @@ message Type {
     // Objects
     CLASS = 100;
     ENUMERATION = 101;
+    STRUCT = 102;
 
     // Messages
     EVENT = 200;

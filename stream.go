@@ -11,8 +11,8 @@ import (
 
 	"github.com/atburke/krpc-go/lib/utils"
 	"github.com/atburke/krpc-go/types"
-	"github.com/golang/protobuf/proto"
 	"github.com/ztrue/tracerr"
+	"google.golang.org/protobuf/proto"
 )
 
 // StreamClient is a client for kRPC streams.

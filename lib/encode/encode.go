@@ -8,8 +8,9 @@ import (
 
 	"github.com/atburke/krpc-go/lib/service"
 	"github.com/atburke/krpc-go/types"
-	"github.com/golang/protobuf/proto"
 	"github.com/ztrue/tracerr"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 // isEmptyStruct checks if a type represents an empty struct.
@@ -20,8 +21,8 @@ func isEmptyStruct(t reflect.Type) bool {
 // Marshal encodes a type in kRPC's protobuf format.
 func Marshal(m interface{}) ([]byte, error) {
 	var err error
-	buf := proto.NewBuffer([]byte{})
 	var b []byte
+
 	switch v := m.(type) {
 	// Special types
 	case proto.Message:
@@ -30,41 +31,41 @@ func Marshal(m interface{}) ([]byte, error) {
 		b, err = Marshal(v.ID())
 	case service.Enum:
 		b, err = Marshal(v.Value())
-	// Varints
+
+	// Varints (using protowire)
 	case int32:
-		err = buf.EncodeZigzag32(uint64(v))
+		b = protowire.AppendVarint(b, protowire.EncodeZigZag(int64(v)))
 	case int64:
-		err = buf.EncodeZigzag64(uint64(v))
+		b = protowire.AppendVarint(b, protowire.EncodeZigZag(v))
 	case uint32:
-		err = buf.EncodeVarint(uint64(v))
+		b = protowire.AppendVarint(b, uint64(v))
 	case uint64:
-		err = buf.EncodeVarint(v)
+		b = protowire.AppendVarint(b, v)
 	case bool:
 		var u uint64
 		if v {
 			u = 1
 		}
-		err = buf.EncodeVarint(u)
-	// Floats
+		b = protowire.AppendVarint(b, u)
+
+	// Floats (using protowire)
 	case float32:
-		err = buf.EncodeFixed32(uint64(math.Float32bits(v)))
+		b = protowire.AppendFixed32(b, math.Float32bits(v))
 	case float64:
-		err = buf.EncodeFixed64(math.Float64bits(v))
-	// Strings and bytes
+		b = protowire.AppendFixed64(b, math.Float64bits(v))
+
+	// Strings and bytes (using protowire length-prefixed bytes pattern)
 	case string:
-		err = buf.EncodeStringBytes(v)
+		b = protowire.AppendString(b, v)
 	case []byte:
-		err = buf.EncodeRawBytes(v)
+		b = protowire.AppendBytes(b, v)
 	}
 
 	if err != nil {
 		return nil, tracerr.Wrap(err)
 	}
-	if b != nil {
+	if len(b) > 0 {
 		return b, nil
-	}
-	if len(buf.Bytes()) > 0 {
-		return buf.Bytes(), nil
 	}
 
 	// We have to use reflection for collections.
@@ -140,189 +141,161 @@ func Marshal(m interface{}) ([]byte, error) {
 	return b, tracerr.Wrap(err)
 }
 
-// Unmarshal decodes a type from kRPC's protobuf format.
+// Unmarshal decodes kRPC's protobuf data into a pointer target.
 func Unmarshal(b []byte, m interface{}) error {
-	buf := proto.NewBuffer(b)
-	var err error
-	var u uint64
-	var isCollection bool
-	switch v := m.(type) {
-	// Special types
-	case proto.Message:
-		err = proto.Unmarshal(b, v)
-	case service.Class:
-		err = Unmarshal(b, &u)
-		if err == nil {
-			v.SetID(u)
-		}
-	case service.SettableEnum:
-		var value int32
-		err = Unmarshal(b, &value)
-		if err == nil {
-			v.SetValue(value)
-		}
+	v := reflect.ValueOf(m)
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return tracerr.Errorf("unmarshal target must be a non-nil pointer, got %T", m)
+	}
+
+	target := v.Elem()
+	targetType := target.Type()
+
+	// Handle specialized types first
+	if msg, ok := m.(proto.Message); ok {
+		return tracerr.Wrap(proto.Unmarshal(b, msg))
+	}
+
+	switch targetType.Kind() {
 	// Varints
-	case *int32:
-		u, err = buf.DecodeZigzag32()
-		if err == nil {
-			*v = int32(u)
+	case reflect.Int32:
+		val, n := protowire.ConsumeVarint(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
 		}
-	case *int64:
-		u, err = buf.DecodeZigzag64()
-		if err == nil {
-			*v = int64(u)
+		target.SetInt(protowire.DecodeZigZag(val))
+
+	case reflect.Int64:
+		val, n := protowire.ConsumeVarint(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
 		}
-	case *uint32:
-		u, err = buf.DecodeVarint()
-		if err == nil {
-			*v = uint32(u)
+		target.SetInt(protowire.DecodeZigZag(val))
+
+	case reflect.Uint32:
+		val, n := protowire.ConsumeVarint(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
 		}
-	case *uint64:
-		u, err = buf.DecodeVarint()
-		if err == nil {
-			*v = u
+		target.SetUint(val)
+
+	case reflect.Uint64:
+		val, n := protowire.ConsumeVarint(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
 		}
-	case *bool:
-		u, err = buf.DecodeVarint()
-		if err == nil {
-			*v = (u != 0)
+		target.SetUint(val)
+
+	case reflect.Bool:
+		val, n := protowire.ConsumeVarint(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
 		}
+		target.SetBool(val != 0)
+
 	// Floats
-	case *float32:
-		u, err = buf.DecodeFixed32()
-		if err == nil {
-			*v = math.Float32frombits(uint32(u))
+	case reflect.Float32:
+		val, n := protowire.ConsumeFixed32(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
 		}
-	case *float64:
-		u, err = buf.DecodeFixed64()
-		if err == nil {
-			*v = math.Float64frombits(u)
-		}
-	// Strings and bytes
-	case *string:
-		var s string
-		s, err = buf.DecodeStringBytes()
-		if err == nil {
-			*v = s
-		}
-	case *[]byte:
-		var bb []byte
-		bb, err = buf.DecodeRawBytes(false)
-		if err == nil {
-			*v = bb
-		}
-	default:
-		isCollection = true
-	}
+		target.SetFloat(float64(math.Float32frombits(val)))
 
-	if !isCollection {
-		return tracerr.Wrap(err)
-	}
+	case reflect.Float64:
+		val, n := protowire.ConsumeFixed64(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
+		}
+		target.SetFloat(math.Float64frombits(val))
 
-	mType := reflect.TypeOf(m)
-	if mType.Kind() != reflect.Pointer {
-		return tracerr.Errorf("Message arg is not a pointer")
-	}
+	// Strings and raw bytes
+	case reflect.String:
+		val, n := protowire.ConsumeString(b)
+		if n < 0 {
+			return tracerr.Wrap(protowire.ParseError(n))
+		}
+		target.SetString(val)
 
-	mInternalType := mType.Elem()
-	switch mInternalType.Kind() {
 	case reflect.Slice:
+		// If it's a native raw byte array ([]byte)
+		if targetType.Elem().Kind() == reflect.Uint8 {
+			val, n := protowire.ConsumeBytes(b)
+			if n < 0 {
+				return tracerr.Wrap(protowire.ParseError(n))
+			}
+			target.SetBytes(val)
+			return nil
+		}
+
+		// Otherwise, it's a custom List collection packed inside a types.List wrapper
 		var list types.List
 		if err := proto.Unmarshal(b, &list); err != nil {
 			return tracerr.Wrap(err)
 		}
-		elemType := mInternalType.Elem()
-		slice := reflect.MakeSlice(mInternalType, 0, cap(list.Items))
-		for _, elemBytes := range list.Items {
-
-			var elem reflect.Value
-			if elemType.Kind() == reflect.Pointer {
-				elem = reflect.New(elemType.Elem())
-			} else {
-				elem = reflect.New(elemType)
-			}
-
-			if err := Unmarshal(elemBytes, elem.Interface()); err != nil {
+		slice := reflect.MakeSlice(targetType, len(list.Items), len(list.Items))
+		for i, itemBytes := range list.Items {
+			elemPtr := reflect.New(targetType.Elem())
+			if err := Unmarshal(itemBytes, elemPtr.Interface()); err != nil {
 				return tracerr.Wrap(err)
 			}
-
-			out := elem
-			if elemType.Kind() != reflect.Pointer {
-				out = out.Elem()
-			}
-			slice = reflect.Append(slice, out)
+			slice.Index(i).Set(elemPtr.Elem())
 		}
-		reflect.ValueOf(m).Elem().Set(slice)
+		target.Set(slice)
+
+	// Maps (Sets and Dictionaries)
 	case reflect.Map:
-		keyType := mInternalType.Key()
-		elemType := mInternalType.Elem()
-		// Set
-		if isEmptyStruct(elemType) {
+		target.Set(reflect.MakeMap(targetType))
+		elemType := targetType.Elem()
+
+		if isEmptyStruct(elemType) { // Set structure
 			var set types.Set
 			if err := proto.Unmarshal(b, &set); err != nil {
 				return tracerr.Wrap(err)
 			}
-			setMap := reflect.MakeMap(mInternalType)
-			for _, elemBytes := range set.Items {
-				elem := reflect.New(keyType)
-				if err := Unmarshal(elemBytes, elem.Interface()); err != nil {
+			for _, itemBytes := range set.Items {
+				keyPtr := reflect.New(targetType.Key())
+				if err := Unmarshal(itemBytes, keyPtr.Interface()); err != nil {
 					return tracerr.Wrap(err)
 				}
-				setMap.SetMapIndex(elem.Elem(), reflect.Zero(elemType))
+				target.SetMapIndex(keyPtr.Elem(), reflect.ValueOf(struct{}{}))
 			}
-			reflect.ValueOf(m).Elem().Set(setMap)
-			// Dictionary
-		} else {
+		} else { // Dictionary structure
 			var dict types.Dictionary
 			if err := proto.Unmarshal(b, &dict); err != nil {
 				return tracerr.Wrap(err)
 			}
-			dictMap := reflect.MakeMap(mInternalType)
 			for _, entry := range dict.Entries {
-				key := reflect.New(keyType)
-				if err := Unmarshal(entry.Key, key.Interface()); err != nil {
+				keyPtr := reflect.New(targetType.Key())
+				if err := Unmarshal(entry.Key, keyPtr.Interface()); err != nil {
 					return tracerr.Wrap(err)
 				}
-
-				var value reflect.Value
-				if elemType.Kind() == reflect.Pointer {
-					value = reflect.New(elemType.Elem())
-				} else {
-					value = reflect.New(elemType)
-				}
-
-				if err := Unmarshal(entry.Value, value.Interface()); err != nil {
+				valPtr := reflect.New(elemType)
+				if err := Unmarshal(entry.Value, valPtr.Interface()); err != nil {
 					return tracerr.Wrap(err)
 				}
-
-				out := value
-				if elemType.Kind() != reflect.Pointer {
-					out = out.Elem()
-				}
-				dictMap.SetMapIndex(key.Elem(), out)
+				target.SetMapIndex(keyPtr.Elem(), valPtr.Elem())
 			}
-			reflect.ValueOf(m).Elem().Set(dictMap)
 		}
+
+	// Tuples / Custom Structs
 	case reflect.Struct:
 		var tuple types.Tuple
 		if err := proto.Unmarshal(b, &tuple); err != nil {
 			return tracerr.Wrap(err)
 		}
-		if len(tuple.Items) != mInternalType.NumField() {
-			return tracerr.Errorf("Wrong tuple type; expected %v elements", len(tuple.Items))
+		if len(tuple.Items) < target.NumField() {
+			return tracerr.Errorf("tuple length mismatch: expected %d fields, got %d", target.NumField(), len(tuple.Items))
 		}
-		tupleStruct := reflect.New(mInternalType).Elem()
-		for i, elemBytes := range tuple.Items {
-			elem := reflect.New(tupleStruct.Field(i).Type())
-			if err := Unmarshal(elemBytes, elem.Interface()); err != nil {
+		for i := 0; i < target.NumField(); i++ {
+			fieldPtr := target.Field(i).Addr()
+			if err := Unmarshal(tuple.Items[i], fieldPtr.Interface()); err != nil {
 				return tracerr.Wrap(err)
 			}
-			tupleStruct.Field(i).Set(elem.Elem())
 		}
-		reflect.ValueOf(m).Elem().Set(tupleStruct)
+
 	default:
-		return tracerr.Errorf("Unsupported type: %v", mType)
+		return tracerr.Errorf("Unsupported unmarshal target type: %v", targetType)
 	}
 
-	return tracerr.Wrap(err)
+	return nil
 }

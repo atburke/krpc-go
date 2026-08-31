@@ -7,8 +7,9 @@ import (
 	"sync"
 
 	"github.com/atburke/krpc-go/types"
-	"github.com/golang/protobuf/proto"
 	"github.com/ztrue/tracerr"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 )
 
 // KRPCClient is a client for a kRPC server.
@@ -107,7 +108,7 @@ func (c *KRPCClient) connectRPC() error {
 		return tracerr.Wrap(err)
 	}
 	if resp.Status != types.ConnectionResponse_OK {
-		return tracerr.Errorf(resp.Message)
+		return tracerr.New(resp.Message)
 	}
 
 	copy(c.clientIdentifier[:], resp.ClientIdentifier)
@@ -142,7 +143,7 @@ func (c *KRPCClient) connectStream(ctx context.Context) error {
 		tracerr.Wrap(err)
 	}
 	if resp.Status != types.ConnectionResponse_OK {
-		tracerr.Errorf(resp.Message)
+		tracerr.New(resp.Message)
 	}
 
 	c.StreamClient = NewStreamClient(conn)
@@ -165,7 +166,7 @@ func (c *KRPCClient) Close() error {
 
 // send writes length-encoded data to a writer.
 func send(w io.Writer, data []byte) error {
-	rawLength := proto.EncodeVarint((uint64)(len(data)))
+	rawLength := protowire.AppendVarint(nil, (uint64)(len(data)))
 	_, err := w.Write(rawLength)
 	if err != nil {
 		return tracerr.Wrap(err)
@@ -207,7 +208,7 @@ func readMessageLength(r io.Reader) (uint64, error) {
 			return 0, tracerr.Wrap(err)
 		}
 		rawLength = append(rawLength, b...)
-		length, size := proto.DecodeVarint(rawLength)
+		length, size := protowire.ConsumeVarint(rawLength)
 		if size > 0 {
 			return length, nil
 		}
