@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/golang/protobuf/proto"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 func FuzzReadMessageLength(f *testing.F) {
@@ -14,7 +14,7 @@ func FuzzReadMessageLength(f *testing.F) {
 		f.Add(tc)
 	}
 	f.Fuzz(func(t *testing.T, i uint64) {
-		data := proto.EncodeVarint(i)
+		data := protowire.AppendVarint(nil, i)
 		l, err := readMessageLength(bytes.NewReader(data))
 		require.NoError(t, err)
 		require.Equal(t, i, l)

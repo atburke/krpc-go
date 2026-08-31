@@ -1,19 +1,18 @@
 module github.com/atburke/krpc-go
 
-go 1.19
+go 1.25
 
 require (
-	github.com/dave/jennifer v1.6.0
-	github.com/golang/protobuf v1.5.2
+	github.com/dave/jennifer v1.7.1
 	github.com/mitchellh/go-wordwrap v1.0.1
-	github.com/stretchr/testify v1.8.0
-	github.com/ztrue/tracerr v0.3.0
-	google.golang.org/protobuf v1.28.1
+	github.com/stretchr/testify v1.12.1
+	github.com/ztrue/tracerr v0.4.0
+	google.golang.org/protobuf v1.36.12
 )
 
-require (
-	github.com/davecgh/go-spew v1.1.1 // indirect
-	github.com/logrusorgru/aurora v0.0.0-20181002194514-a7b3b318ed4e // indirect
-	github.com/pmezard/go-difflib v1.0.0 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
+require go.yaml.in/yaml/v3 v3.0.5 // indirect
+
+tool (
+	google.golang.org/protobuf
+	google.golang.org/protobuf/cmd/protoc-gen-go
 )

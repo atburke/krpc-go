@@ -1,6 +1,7 @@
-//go:generate protoc --go_out=. --go_opt=paths=source_relative krpc.proto
-
+// ///go:generate protoc --plugin=protoc-gen-go=$(go tool -n protoc-gen-go) --go_out=. --go_opt=paths=source_relative krpc.proto
 // Package types provides various types for krpc-go.
+//
+//go:generate ../scripts/gen.sh
 package types
 
 import "fmt"
